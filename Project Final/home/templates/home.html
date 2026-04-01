@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Municipal Connect Hub - Report & Track Community Issues</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS for Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        
+        /* Map Styles */
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+        }
+        
+        /* Custom Marker Colors */
+        .marker-pin {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            border: 3px solid white;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+        }
+        
+        .marker-urgent { background: #dc2626; } /* Red >14 days */
+        .marker-open { background: #ea580c; } /* Orange <14 days */
+        .marker-resolved { background: #16a34a; } /* Green awaiting confirmation */
+        .marker-closed { background: #6b7280; } /* Gray closed */
+        
+        /* Timeline Styles */
+        .timeline-item {
+            position: relative;
+            padding-left: 2rem;
+        }
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0.5rem;
+            width: 0.75rem;
+            height: 0.75rem;
+            border-radius: 50%;
+            background: #e2e8f0;
+            border: 2px solid #cbd5e1;
+        }
+        .timeline-item.active::before {
+            background: #3b82f6;
+            border-color: #3b82f6;
+        }
+        .timeline-item.completed::before {
+            background: #10b981;
+            border-color: #10b981;
+        }
+        .timeline-item::after {
+            content: '';
+            position: absolute;
+            left: 0.35rem;
+            top: 1.25rem;
+            width: 2px;
+            height: calc(100% - 0.5rem);
+            background: #e2e8f0;
+        }
+        .timeline-item:last-child::after {
+            display: none;
+        }
+        
+        /* Animation Classes */
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .slide-in-right {
+            animation: slideInRight 0.3s ease-out;
+        }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); }
+            to { transform: translateX(0); }
+        }
+        
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 9999;
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.3s ease;
+        }
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        
+        /* Image Upload Preview */
+        .image-preview {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%239ca3af'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: center;
+            background-size: 3rem;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+
+    <!-- Navigation -->
+    <nav id="mainNav" class="bg-white border-b border-slate-200 fixed w-full z-50 hidden">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center gap-3">
+                    <div class="bg-blue-600 p-2 rounded-lg">
+                        <i data-lucide="landmark" class="w-6 h-6 text-white"></i>
+                    </div>
+                    <span class="font-bold text-xl text-slate-800">Municipal Connect</span>
+                </div>
+                
+                <div class="flex items-center gap-4">
+                    <!-- Search Bar -->
+                    <div class="hidden md:flex items-center bg-slate-100 rounded-full px-4 py-2 w-64">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 mr-2"></i>
+                        <input type="text" id="searchInput" placeholder="Search address or ref..." 
+                               class="bg-transparent border-none outline-none text-sm w-full placeholder-slate-400">
+                    </div>
+                    
+                    <!-- Notifications -->
+                    <button class="relative p-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors">
+                        <i data-lucide="bell" class="w-5 h-5"></i>
+                        <span class="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+                    </button>
+                    
+                    <!-- User Menu -->
+                    <div class="relative">
+                        <button id="userMenuBtn" class="flex items-center gap-2 hover:bg-slate-100 rounded-full p-1 pr-3 transition-colors">
+                            <div class="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
+                                JD
+                            </div>
+                            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-500"></i>
+                        </button>
+                        
+                        <div id="userMenu" class="hidden absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-slate-200 py-2">
+                            <button onclick="showView('myReports')" class="w-full text-left px-4 py-2 hover:bg-slate-50 flex items-center gap-2 text-sm">
+                                <i data-lucide="file-text" class="w-4 h-4"></i> My Reports
+                            </button>
+                            <button onclick="showView('settings')" class="w-full text-left px-4 py-2 hover:bg-slate-50 flex items-center gap-2 text-sm">
+                                <i data-lucide="settings" class="w-4 h-4"></i> Settings
+                            </button>
+                            <hr class="my-2 border-slate-200">
+                            <button onclick="logout()" class="w-full text-left px-4 py-2 hover:bg-slate-50 text-red-600 flex items-center gap-2 text-sm">
+                                <i data-lucide="log-out" class="w-4 h-4"></i> Logout
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Landing Page / Auth -->
+    <div id="landingPage" class="min-h-screen flex flex-col">
+        <!-- Hero Section -->
+        <div class="flex-1 flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+            <div class="max-w-6xl w-full grid md:grid-cols-2 gap-12 items-center">
+                <div class="space-y-6">
+                    <div class="inline-flex items-center gap-2 bg-blue-100 text-blue-700 px-4 py-2 rounded-full text-sm font-medium">
+                        <i data-lucide="shield-check" class="w-4 h-4"></i>
+                        Trusted by 50+ Municipalities
+                    </div>
+                    <h1 class="text-4xl md:text-5xl font-bold text-slate-900 leading-tight">
+                        Report Community Issues <span class="text-blue-600">In Seconds</span>
+                    </h1>
+                    <p class="text-lg text-slate-600 leading-relaxed">
+                        potholes, water leaks, power outages, or broken streetlights—get them fixed faster with our unified civic platform. Track progress in real-time and collaborate with your community.
+                    </p>
+                    <div class="flex flex-wrap gap-4">
+                        <div class="flex items-center gap-2 text-slate-700">
+                            <i data-lucide="map-pin" class="w-5 h-5 text-blue-600"></i>
+                            <span class="text-sm font-medium">Interactive Mapping</span>
+                        </div>
+                        <div class="flex items-center gap-2 text-slate-700">
+                            <i data-lucide="smartphone" class="w-5 h-5 text-blue-600"></i>
+                            <span class="text-sm font-medium">Multi-Channel Access</span>
+                        </div>
+                        <div class="flex items-center gap-2 text-slate-700">
+                            <i data-lucide="refresh-cw" class="w-5 h-5 text-blue-600"></i>
+                            <span class="text-sm font-medium">Real-time Updates</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Auth Card -->
+                <div class="bg-white rounded-2xl shadow-xl p-8 border border-slate-200">
+                    <div class="text-center mb-8">
+                        <h2 class="text-2xl font-bold text-slate-900">Welcome Back</h2>
+                        <p class="text-slate-600 mt-1">Sign in to report and track issues</p>
+                    </div>
+                    
+                    <!-- Tabs -->
+                    <div class="flex gap-2 mb-6 bg-slate-100 p-1 rounded-lg">
+                        <button onclick="switchAuthTab('login')" id="loginTab" class="flex-1 py-2 rounded-md text-sm font-medium bg-white text-slate-900 shadow-sm transition-all">
+                            Sign In
+                        </button>
+                        <button onclick="switchAuthTab('register')" id="registerTab" class="flex-1 py-2 rounded-md text-sm font-medium text-slate-600 hover:text-slate-900 transition-all">
+                            Register
+                        </button>
+                    </div>
+                    
+                    <!-- Login Form -->
+                    <form id="loginForm" class="space-y-4" onsubmit="handleLogin(event)">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
+                            <input type="email" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all" placeholder="you@example.com">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                            <input type="password" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all" placeholder="••••••••">
+                        </div>
+                        <div class="flex items-center justify-between text-sm">
+                            <label class="flex items-center gap-2 text-slate-600">
+                                <input type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                Remember me
+                            </label>
+                            <a href="#" class="text-blue-600 hover:text-blue-700 font-medium">Forgot password?</a>
+                        </div>
+                        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg transition-colors flex items-center justify-center gap-2">
+                            Sign In
+                            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                        </button>
+                    </form>
+                    
+                    <!-- Register Form (Hidden by default) -->
+                    <form id="registerForm" class="hidden space-y-4" onsubmit="handleRegister(event)">
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">First Name</label>
+                                <input type="text" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Last Name</label>
+                                <input type="text" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
+                            <input type="email" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all" placeholder="you@example.com">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Phone Number</label>
+                            <input type="tel" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all" placeholder="+27 xx xxx xxxx">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                            <input type="password" required class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all" placeholder="••••••••">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">Preferred Notification</label>
+                            <select class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all">
+                                <option>Push Notifications</option>
+                                <option>SMS</option>
+                                <option>Email</option>
+                                <option>All Channels</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg transition-colors flex items-center justify-center gap-2">
+                            Create Account
+                            <i data-lucide="user-plus" class="w-4 h-4"></i>
+                        </button>
+                    </form>
+                    
+                    <div class="mt-6 text-center text-sm text-slate-500">
+                        By continuing, you agree to our Terms of Service and Privacy Policy
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Application (Hidden initially) -->
+    <div id="mainApp" class="hidden min-h-screen pt-16">
+        
+        <!-- Map Dashboard View -->
+        <div id="mapView" class="h-[calc(100vh-4rem)] relative">
+            <!-- Map Container -->
+            <div id="map" class="w-full h-full"></div>
+            
+            <!-- Floating Action Button -->
+            <button onclick="openReportModal()" class="absolute bottom-8 right-8 bg-blue-600 hover:bg-blue-700 text-white rounded-full p-4 shadow-lg hover:shadow-xl transition-all z-[400] flex items-center gap-2 pr-6 group">
+                <i data-lucide="plus" class="w-6 h-6 group-hover:rotate-90 transition-transform"></i>
+                <span class="font-semibold">Report Issue</span>
+            </button>
+            
+            <!-- Legend -->
+            <div class="absolute top-4 left-4 bg-white rounded-xl shadow-lg p-4 z-[400] border border-slate-200 max-w-xs">
+                <h3 class="font-semibold text-slate-900 mb-3 flex items-center gap-2">
+                    <i data-lucide="info" class="w-4 h-4 text-blue-600"></i>
+                    Issue Status Guide
+                </h3>
+                <div class="space-y-2 text-sm">
+                    <div class="flex items-center gap-3">
+                        <div class="w-4 h-4 rounded-full bg-red-600 border-2 border-white shadow"></div>
+                        <span class="text-slate-600">Urgent (>14 days)</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-4 h-4 rounded-full bg-orange-600 border-2 border-white shadow"></div>
+                        <span class="text-slate-600">Open (<14 days)</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-4 h-4 rounded-full bg-green-600 border-2 border-white shadow"></div>
+                        <span class="text-slate-600">Awaiting Confirmation</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-4 h-4 rounded-full bg-gray-500 border-2 border-white shadow"></div>
+                        <span class="text-slate-600">Closed</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Stats Bar -->
+            <div class="absolute bottom-4 left-4 right-4 md:left-4 md:right-auto bg-white rounded-xl shadow-lg p-4 z-[400] border border-slate-200 flex gap-6 overflow-x-auto">
+                <div class="text-center min-w-[100px]">
+                    <p class="text-2xl font-bold text-slate-900" id="statTotal">0</p>
+                    <p class="text-xs text-slate-600 uppercase tracking-wider font-medium">Total Reports</p>
+                </div>
+                <div class="text-center min-w-[100px]">
+                    <p class="text-2xl font-bold text-orange-600" id="statOpen">0</p>
+                    <p class="text-xs text-slate-600 uppercase tracking-wider font-medium">Open Issues</p>
+                </div>
+                <div class="text-center min-w-[100px]">
+                    <p class="text-2xl font-bold text-green-600" id="statResolved">0</p>
+                    <p class="text-xs text-slate-600 uppercase tracking-wider font-medium">Resolved</p>
+                </div>
+                <div class="text-center min-w-[100px]">
+                    <p class="text-2xl font-bold text-blue-600" id="statCommunity">0</p>
+                    <p class="text-xs text-slate-600 uppercase tracking-wider font-medium">Community Voices</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- My Reports View -->
+        <div id="myReportsView" class="hidden max-w-7xl mx-auto px-4 py-8">
+            <div class="mb-8">
+                <h1 class="text-3xl font-bold text-slate-900">My Reports</h1>
+                <p class="text-slate-600 mt-2">Track and manage all your reported issues</p>
+            </div>
+            
+            <div class="grid gap-4" id="myReportsList">
+                <!-- Reports injected here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Report Detail Modal -->
+    <div id="reportDetailModal" class="hidden fixed inset-0 z-[500] overflow-hidden">
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeReportDetail()"></div>
+        <div class="absolute right-0 top-0 h-full w-full max-w-2xl bg-white shadow-2xl overflow-y-auto slide-in-right">
+            <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between z-10">
+                <div>
+                    <div class="flex items-center gap-3">
+                        <h2 class="text-xl font-bold text-slate-900" id="detailRefNumber">REF-001</h2>
+                        <span id="detailStatus" class="px-3 py-1 rounded-full text-xs font-semibold bg-orange-100 text-orange-700">
+                            Open
+                        </span>
+                    </div>
+                    <p class="text-sm text-slate-500 mt-1" id="detailCategory">Pothole • Reported 2 days ago</p>
+                </div>
+                <button onclick="closeReportDetail()" class="p-2 hover:bg-slate-100 rounded-full transition-colors">
+                    <i data-lucide="x" class="w-6 h-6 text-slate-500"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 space-y-6">
+                <!-- Before/After Photos -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block">Issue Reported</label>
+                        <div class="aspect-video bg-slate-100 rounded-lg overflow-hidden border border-slate-200">
+                            <img id="detailBeforeImg" src="" alt="Before" class="w-full h-full object-cover">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block">Resolution</label>
+                        <div id="detailAfterContainer" class="aspect-video bg-slate-100 rounded-lg overflow-hidden border border-slate-200 border-dashed flex items-center justify-center">
+                            <div class="text-center text-slate-400">
+                                <i data-lucide="clock" class="w-8 h-8 mx-auto mb-2"></i>
+                                <p class="text-sm">Awaiting completion...</p>
+                            </div>
+                        </div>
+                        <img id="detailAfterImg" src="" alt="After" class="hidden w-full h-full object-cover">
+                    </div>
+                </div>
+                
+                <!-- Timeline -->
+                <div>
+                    <label class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4 block">Progress Timeline</label>
+                    <div class="space-y-6" id="detailTimeline">
+                        <!-- Timeline items injected here -->
+                    </div>
+                </div>
+                
+                <!-- Action Buttons -->
+                <div class="flex gap-3 pt-4 border-t border-slate-200" id="detailActions">
+                    <button onclick="reopenReport()" id="reopenBtn" class="flex-1 bg-red-50 hover:bg-red-100 text-red-700 py-3 rounded-lg font-medium transition-colors flex items-center justify-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        Reopen Issue
+                    </button>
+                    <button onclick="confirmFix()" id="confirmBtn" class="hidden flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-medium transition-colors flex items-center justify-center gap-2">
+                        <i data-lucide="check-circle" class="w-4 h-4"></i>
+                        Confirm Fix
+                    </button>
+                </div>
+                
+                <!-- Rating Section (Hidden initially) -->
+                <div id="ratingSection" class="hidden pt-6 border-t border-slate-200">
+                    <h3 class="font-semibold text-slate-900 mb-3">Rate Resolution Quality</h3>
+                    <div class="flex gap-2 mb-4" id="starRating">
+                        <button onclick="rateReport(1)" class="star-btn p-1 hover:scale-110 transition-transform"><i data-lucide="star" class="w-8 h-8 text-slate-300 fill-current"></i></button>
+                        <button onclick="rateReport(2)" class="star-btn p-1 hover:scale-110 transition-transform"><i data-lucide="star" class="w-8 h-8 text-slate-300 fill-current"></i></button>
+                        <button onclick="rateReport(3)" class="star-btn p-1 hover:scale-110 transition-transform"><i data-lucide="star" class="w-8 h-8 text-slate-300 fill-current"></i></button>
+                        <button onclick="rateReport(4)" class="star-btn p-1 hover:scale-110 transition-transform"><i data-lucide="star" class="w-8 h-8 text-slate-300 fill-current"></i></button>
+                        <button onclick="rateReport(5)" class="star-btn p-1 hover:scale-110 transition-transform"><i data-lucide="star" class="w-8 h-8 text-slate-300 fill-current"></i></button>
+                    </div>
+                    <textarea id="ratingComment" placeholder="Add a comment about the resolution (optional)..." 
+                              class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none resize-none h-24 text-sm"></textarea>
+                    <button onclick="submitRating()" class="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium transition-colors">
+                        Submit Feedback
+                    </button>
+                </div>
+                
+                <!-- Community Support -->
+                <div class="bg-slate-50 rounded-xl p-4 border border-slate-200">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="users" class="w-5 h-5 text-blue-600"></i>
+                            <span class="font-semibold text-slate-900">Community Support</span>
+                        </div>
+                        <span class="text-2xl font-bold text-blue-600" id="supportCount">0</span>
+                    </div>
+                    <p class="text-sm text-slate-600 mb-3">Neighbors who have reported or supported this issue</p>
+                    <button onclick="addMyVoice()" id="addVoiceBtn" class="w-full bg-white border border-slate-300 hover:border-blue-500 hover:text-blue-600 text-slate-700 py-2 rounded-lg font-medium transition-colors flex items-center justify-center gap-2">
+                        <i data-lucide="volume-2" class="w-4 h-4"></i>
+                        Add My Voice
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- New Report Modal -->
+    <div id="reportModal" class="hidden fixed inset-0 z-[500] overflow-hidden">
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeReportModal()"></div>
+        <div class="absolute inset-x-0 bottom-0 md:inset-0 md:flex md:items-center md:justify-center pointer-events-none">
+            <div class="bg-white w-full md:max-w-lg md:rounded-2xl rounded-t-2xl shadow-2xl pointer-events-auto max-h-[90vh] overflow-y-auto fade-in">
+                <div class="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between z-10">
+                    <h2 class="text-xl font-bold text-slate-900">Report New Issue</h2>
+                    <button onclick="closeReportModal()" class="p-2 hover:bg-slate-100 rounded-full transition-colors">
+                        <i data-lucide="x" class="w-6 h-6 text-slate-500"></i>
+                    </button>
+                </div>
+                
+                <form id="newReportForm" onsubmit="submitNewReport(event)" class="p-6 space-y-6">
+                    <!-- Image Upload -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-2">Photo Evidence <span class="text-red-500">*</span></label>
+                        <div class="relative">
+                            <input type="file" id="reportImage" accept="image/*" required onchange="previewImage(event)" 
+                                   class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                            <div id="imagePreview" class="border-2 border-dashed border-slate-300 rounded-xl h-48 flex flex-col items-center justify-center bg-slate-50 image-preview transition-colors hover:border-blue-400">
+                                <div id="previewPlaceholder" class="text-center">
+                                    <i data-lucide="camera" class="w-12 h-12 text-slate-400 mx-auto mb-2"></i>
+                                    <p class="text-sm text-slate-600 font-medium">Tap to upload photo</p>
+                                    <p class="text-xs text-slate-400 mt-1">Max 10MB • JPG, PNG</p>
+                                </div>
+                                <img id="previewImg" class="hidden w-full h-full object-cover rounded-xl">
+                            </div>
+                            <button type="button" id="removeImage" onclick="removePreview()" class="hidden absolute top-2 right-2 bg-red-500 text-white p-1 rounded-full shadow-lg z-20">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Category Selection -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-2">Issue Category <span class="text-red-500">*</span></label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="cursor-pointer">
+                                <input type="radio" name="category" value="pothole" required class="peer sr-only">
+                                <div class="p-3 rounded-lg border-2 border-slate-200 peer-checked:border-blue-500 peer-checked:bg-blue-50 transition-all text-center">
+                                    <i data-lucide="alert-triangle" class="w-6 h-6 mx-auto mb-1 text-slate-600 peer-checked:text-blue-600"></i>
+                                    <span class="text-xs font-medium text-slate-700">Pothole</span>
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="category" value="water" class="peer sr-only">
+                                <div class="p-3 rounded-lg border-2 border-slate-200 peer-checked:border-blue-500 peer-checked:bg-blue-50 transition-all text-center">
+                                    <i data-lucide="droplets" class="w-6 h-6 mx-auto mb-1 text-slate-600 peer-checked:text-blue-600"></i>
+                                    <span class="text-xs font-medium text-slate-700">Water Leak</span>
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="category" value="electricity" class="peer sr-only">
+                                <div class="p-3 rounded-lg border-2 border-slate-200 peer-checked:border-blue-500 peer-checked:bg-blue-50 transition-all text-center">
+                                    <i data-lucide="zap" class="w-6 h-6 mx-auto mb-1 text-slate-600 peer-checked:text-blue-600"></i>
+                                    <span class="text-xs font-medium text-slate-700">Power Issue</span>
+                                </div>
+                            </label>
+                            <label class="cursor-pointer">
+                                <input type="radio" name="category" value="waste" class="peer sr-only">
+                                <div class="p-3 rounded-lg border-2 border-slate-200 peer-checked:border-blue-500 peer-checked:bg-blue-50 transition-all text-center">
+                                    <i data-lucide="trash-2" class="w-6 h-6 mx-auto mb-1 text-slate-600 peer-checked:text-blue-600"></i>
+                                    <span class="text-xs font-medium text-slate-700">Waste</span>
+                                </div>
+                            </label>
+                            <label class="cursor-pointer col-span-2">
+                                <input type="radio" name="category" value="other" class="peer sr-only">
+                                <div class="p-3 rounded-lg border-2 border-slate-200 peer-checked:border-blue-500 peer-checked:bg-blue-50 transition-all text-center">
+                                    <i data-lucide="more-horizontal" class="w-6 h-6 mx-auto mb-1 text-slate-600 peer-checked:text-blue-600"></i>
+                                    <span class="text-xs font-medium text-slate-700">Other Infrastructure</span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <!-- Location -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-2">Location <span class="text-red-500">*</span></label>
+                        <div class="relative">
+                            <input type="text" id="reportLocation" required readonly 
+                                   class="w-full pl-10 pr-4 py-3 rounded-lg border border-slate-300 bg-slate-50 text-slate-600 cursor-not-allowed"
+                                   placeholder="Select on map...">
+                            <i data-lucide="map-pin" class="absolute left-3 top-3.5 w-5 h-5 text-slate-400"></i>
+                            <button type="button" onclick="closeReportModal(); map.locate({setView: true, maxZoom: 16});" 
+                                    class="absolute right-2 top-2 bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors">
+                                Change Location
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">Click on the map to set precise location</p>
+                    </div>
+                    
+                    <!-- Description -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-2">Description</label>
+                        <textarea id="reportDescription" rows="3" 
+                                  class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none resize-none text-sm"
+                                  placeholder="Describe the issue in detail..."></textarea>
+                    </div>
+                    
+                    <!-- Auto-routing Notice -->
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 flex gap-3">
+                        <i data-lucide="routing" class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5"></i>
+                        <div>
+                            <p class="text-sm font-medium text-blue-900">Auto-Routing Enabled</p>
+                            <p class="text-xs text-blue-700 mt-1">Based on your photo and location, we'll automatically route this to the correct authority (Municipality, Eskom, Water Board, etc.)</p>
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-lg shadow-blue-200">
+                        <i data-lucide="send" class="w-5 h-5"></i>
+                        Submit Report
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer"></div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
